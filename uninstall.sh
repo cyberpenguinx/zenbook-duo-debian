@@ -19,4 +19,9 @@ sudo rm -f /etc/udev/rules.d/70-zenbook-duo-keyboard.rules \
            /etc/udev/rules.d/71-zenbook-duo-asusd.rules
 sudo udevadm control --reload
 
+if [ -f /etc/bluetooth/main.conf.zenbook-duo.bak ]; then
+  sudo mv /etc/bluetooth/main.conf.zenbook-duo.bak /etc/bluetooth/main.conf
+  sudo systemctl restart bluetooth
+fi
+
 echo "Uninstalled."

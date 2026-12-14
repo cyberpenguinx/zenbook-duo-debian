@@ -45,6 +45,21 @@ fi
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 
+step "Lowering Bluetooth LE latency (smooth touchpad when the keyboard is detached)"
+# BlueZ defaults to a 30-50 ms connection interval, which makes the Bluetooth
+# touchpad stutter. 6-9 units = 7.5-11.25 ms, like on Windows.
+BTCONF=/etc/bluetooth/main.conf
+if [ -f "$BTCONF" ] && ! grep -q '^MaxConnectionInterval=' "$BTCONF"; then
+  sudo cp "$BTCONF" "$BTCONF.zenbook-duo.bak"
+  sudo sed -i \
+    -e 's/^#MinConnectionInterval=.*/MinConnectionInterval=6/' \
+    -e 's/^#MaxConnectionInterval=.*/MaxConnectionInterval=9/' \
+    -e 's/^#ConnectionLatency=.*/ConnectionLatency=0/' "$BTCONF"
+  sudo systemctl restart bluetooth || true
+else
+  echo "Already configured (or $BTCONF missing), skipping"
+fi
+
 step "Mapping touchscreens to their screens"
 # Both panels report the same EDID, so they are matched by connector name too.
 edid=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig \

@@ -16,6 +16,7 @@ Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properl
 | Keyboard backlight never turns on | Backlight works, over **USB and Bluetooth** |
 | F4 (backlight), F5/F6 (brightness) do nothing | F4 cycles backlight off → 1 → 2 → 3, F5/F6 change screen brightness |
 | Keyboard stops responding after many attach/detach cycles (with `asusctl`) | Workaround for an `asusd` hidraw leak |
+| Touchpad stutters when the keyboard is on Bluetooth | Shorter Bluetooth LE connection interval (7.5–11 ms) |
 
 The keyboard is put in "special keys" mode like on Windows: F1–F12 do their special
 function, **Fn + F1–F12** sends the normal F keys (e.g. Alt+Fn+F4 to close a window).
@@ -38,6 +39,8 @@ It installs:
 - autostart entries in `~/.config/autostart/` (both start at login)
 - udev rules in `/etc/udev/rules.d/`
 - touchscreen mapping in GNOME settings
+- shorter Bluetooth LE connection interval in `/etc/bluetooth/main.conf` (backup in
+  `main.conf.zenbook-duo.bak`); uses a bit more keyboard battery on Bluetooth
 - packages: `brightnessctl`, `iio-sensor-proxy`, `usbutils`, and
   [`gnome-monitor-config`](https://github.com/jadahl/gnome-monitor-config) built from source if missing
 
@@ -115,7 +118,8 @@ Script e configurazioni per far funzionare bene l'**ASUS Zenbook Duo 2024 (UX840
 - touch di ciascuno schermo associato allo schermo giusto;
 - retroilluminazione tastiera funzionante, anche in Bluetooth;
 - F4 = retroilluminazione, F5/F6 = luminosità, come su Windows (Fn + Fx per i tasti F normali);
-- correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca.
+- correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca;
+- trackpad fluido anche con la tastiera in Bluetooth.
 
 Installazione: `./install.sh` come utente normale (chiede `sudo` quando serve), poi stacca e
 riaggancia la tastiera una volta. Per rimuovere tutto: `./uninstall.sh`.
