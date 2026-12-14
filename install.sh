@@ -25,7 +25,8 @@ if ! command -v gnome-monitor-config > /dev/null; then
   git clone --depth 1 https://github.com/jadahl/gnome-monitor-config.git "$tmp/gmc"
   meson setup "$tmp/gmc/build" "$tmp/gmc"
   ninja -C "$tmp/gmc/build"
-  sudo ninja -C "$tmp/gmc/build" install
+  # upstream does not mark the binary as installable, so `ninja install` does nothing
+  sudo install -m 755 "$tmp/gmc/build/src/gnome-monitor-config" /usr/local/bin/
   rm -rf "$tmp"
 fi
 

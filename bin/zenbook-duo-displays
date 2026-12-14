@@ -50,7 +50,9 @@ bottom_off() {
 watch_displays() {
   local sensor_file
   sensor_file=$(mktemp -t zenbook-duo-sensor.XXXXXX)
-  monitor-sensor > "$sensor_file" 2>&1 &
+  # Accelerometer only: the light sensor would add a line every few seconds
+  # and make the file (read every second) grow forever.
+  monitor-sensor --accel > "$sensor_file" 2>&1 &
   local sensor_pid=$!
   trap 'kill $sensor_pid 2>/dev/null; rm -f "$sensor_file"' EXIT
 
@@ -59,7 +61,8 @@ watch_displays() {
     ext_mon=$(get_external_monitor)
     kbd=$(keyboard_is_attached && echo yes || echo no)
 
-    last_line=$(grep "orientation changed" "$sensor_file" | tail -n 1)
+    # initial state ("Has accelerometer (orientation: ...)") or last change
+    last_line=$(grep -E "orientation changed|Has accelerometer" "$sensor_file" | tail -n 1)
     case "$last_line" in
       *left-up*)  orient="left" ;;
       *right-up*) orient="right" ;;

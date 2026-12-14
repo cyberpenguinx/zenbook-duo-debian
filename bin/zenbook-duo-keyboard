@@ -94,6 +94,7 @@ def screen_brightness(change):
 
 def watch():
     fds = {}
+    failed = set()  # nodes that could not be opened: do not retry them every scan
     last_scan = 0.0
     last_backlight = 0.0
     last_bright = 0.0
@@ -104,12 +105,14 @@ def watch():
             for dev in list(fds):
                 if dev not in present:
                     os.close(fds.pop(dev))
-            new = present - set(fds)
-            for dev in new:
+            failed &= present
+            new = set()
+            for dev in present - set(fds) - failed:
                 try:
                     fds[dev] = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+                    new.add(dev)
                 except OSError:
-                    pass
+                    failed.add(dev)
             if new:
                 # keyboard attached or reconnected
                 time.sleep(1)
