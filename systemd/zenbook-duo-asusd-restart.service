@@ -1,0 +1,12 @@
+[Unit]
+Description=Restart asusd once after the Zenbook Duo keyboard is detached
+# Started by udev/71-zenbook-duo-asusd.rules. A detach removes several hidraw
+# nodes at once; while this oneshot is waiting, further start requests merge
+# into the same job, so asusd is restarted only once per detach.
+After=asusd.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 3
+ExecStart=/usr/bin/systemctl reset-failed asusd.service
+ExecStart=/usr/bin/systemctl restart asusd.service

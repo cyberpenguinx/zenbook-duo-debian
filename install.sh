@@ -39,7 +39,10 @@ sudo install -m 644 "$REPO/udev/70-zenbook-duo-keyboard.rules" /etc/udev/rules.d
 if systemctl list-unit-files asusd.service > /dev/null 2>&1 \
    && systemctl list-unit-files asusd.service | grep -q asusd; then
   echo "asusd found: installing the hidraw leak workaround"
+  sudo install -m 644 "$REPO/systemd/zenbook-duo-asusd-restart.service" /etc/systemd/system/
+  sudo systemctl daemon-reload
   sudo install -m 644 "$REPO/udev/71-zenbook-duo-asusd.rules" /etc/udev/rules.d/
+  sudo systemctl reset-failed asusd || true
   sudo systemctl restart asusd || true
 fi
 sudo udevadm control --reload

@@ -74,8 +74,10 @@ zenbook-duo-displays battery-travel # charge limit 100%
   (`5A BA C5 C4 <level>` for the backlight, `5A D0 4E 00` for the special-keys mode) and
   listens for key reports `5A C7` (F4), `5A 10` (F5), `5A 20` (F6).
 - **asusd leak**: `asusd` keeps old `/dev/hidraw*` files open after the keyboard is detached.
-  After 64 of them the kernel can no longer create hidraw nodes for any new device. The udev
-  rule restarts `asusd` on every detach. It is installed only if `asusd` is present.
+  After 64 of them the kernel can no longer create hidraw nodes for any new device. On every
+  detach the udev rule starts `zenbook-duo-asusd-restart.service`, a oneshot that waits 3 s and
+  restarts `asusd` once (a detach removes several hidraw nodes at once, and restarting `asusd`
+  for each of them would kill it while it is starting). Installed only if `asusd` is present.
 
 ## Troubleshooting
 

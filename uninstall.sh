@@ -18,6 +18,8 @@ dconf reset -f /org/gnome/desktop/peripherals/touchscreens/04f3:425b/
 sudo rm -f /etc/udev/rules.d/70-zenbook-duo-keyboard.rules \
            /etc/udev/rules.d/71-zenbook-duo-asusd.rules
 sudo udevadm control --reload
+sudo rm -f /etc/systemd/system/zenbook-duo-asusd-restart.service
+sudo systemctl daemon-reload
 
 if [ -f /etc/bluetooth/main.conf.zenbook-duo.bak ]; then
   sudo mv /etc/bluetooth/main.conf.zenbook-duo.bak /etc/bluetooth/main.conf
