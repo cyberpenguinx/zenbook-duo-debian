@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Zenbook Duo Displays
+Exec=@BINDIR@/zenbook-duo-displays watch
+Icon=display-symbolic
+Terminal=false
+X-GNOME-Autostart-enabled=true

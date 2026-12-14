@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# ASUS Zenbook Duo (UX8406) - automatic screen layout for GNOME (Wayland).
+#
+#   zenbook-duo-displays watch      run forever (started at login)
+#   zenbook-duo-displays battery-home | battery-travel
+#
+# Modes:
+#   keyboard attached + landscape  -> laptop mode, bottom screen off
+#   keyboard detached + landscape  -> dual screen, bottom under top
+#   rotated left / right           -> book mode, screens side by side
+# An external monitor, if present, is placed to the right.
+# The bottom screen always follows the brightness of the top one.
+
+res="2880x1800@120.000"
+scale=2.0
+offset=900   # logical height of the top screen (1800 / scale)
+ext_x=1440   # logical width of the top screen (2880 / scale)
+
+KBD_USB_ID="0b05:1b2c"
+
+keyboard_is_attached() {
+  lsusb | grep -qi "$KBD_USB_ID"
+}
+
+get_external_monitor() {
+  gnome-monitor-config list | grep "Monitor \[" | grep -v -e "eDP-1" -e "eDP-2" \
+    | awk -F'[][]' '{print $2}' | sed 's/ //g' | head -n 1
+}
+
+# Copy the top screen brightness (percent) to the bottom screen.
+sync_bottom_brightness() {
+  local top=/sys/class/backlight/intel_backlight
+  [ -d "$top" ] || return
+  local cur max pct dev dmax want
+  cur=$(cat "$top/brightness"); max=$(cat "$top/max_brightness")
+  pct=$(( cur * 100 / max )); [ "$pct" -lt 1 ] && pct=1
+  for dev in card0-eDP-2-backlight card1-eDP-2-backlight asus_screenpad; do
+    [ -d "/sys/class/backlight/$dev" ] || continue
+    dmax=$(cat "/sys/class/backlight/$dev/max_brightness")
+    want=$(( pct * dmax / 100 ))
+    [ "$(cat "/sys/class/backlight/$dev/brightness")" != "$want" ] \
+      && brightnessctl --device="$dev" set "$want" > /dev/null 2>&1
+  done
+}
+
+bottom_off() {
+  brightnessctl --device="asus_screenpad" set 0 > /dev/null 2>&1
+}
+
+watch_displays() {
+  local sensor_file
+  sensor_file=$(mktemp -t zenbook-duo-sensor.XXXXXX)
+  monitor-sensor > "$sensor_file" 2>&1 &
+  local sensor_pid=$!
+  trap 'kill $sensor_pid 2>/dev/null; rm -f "$sensor_file"' EXIT
+
+  local last_state="none" ext_mon kbd last_line orient state
+  while true; do
+    ext_mon=$(get_external_monitor)
+    kbd=$(keyboard_is_attached && echo yes || echo no)
+
+    last_line=$(grep "orientation changed" "$sensor_file" | tail -n 1)
+    case "$last_line" in
+      *left-up*)  orient="left" ;;
+      *right-up*) orient="right" ;;
+      *)          orient="landscape" ;;
+    esac
+
+    state="$kbd-$ext_mon-$orient"
+    if [ "$state" != "$last_state" ]; then
+      echo "state: $state"
+      ext_args=()
+
+      if [ "$kbd" = yes ] && [ "$orient" = landscape ]; then
+        # Laptop mode: only the top screen
+        bottom_off
+        [ -n "$ext_mon" ] && ext_args=(-LM "$ext_mon" -x "$ext_x" -y 0)
+        gnome-monitor-config set -LpM eDP-1 -m $res -s $scale -x 0 -y 0 "${ext_args[@]}"
+        (sleep 0.5 && bottom_off) &
+
+      elif [ "$orient" = left ]; then
+        sync_bottom_brightness
+        [ -n "$ext_mon" ] && ext_args=(-LM "$ext_mon" -x 1800 -y 0)
+        gnome-monitor-config set -LpM eDP-1 -m $res -s $scale -x 900 -y 0 -t left \
+          -LM eDP-2 -m $res -s $scale -x 0 -y 0 -t left "${ext_args[@]}"
+
+      elif [ "$orient" = right ]; then
+        sync_bottom_brightness
+        [ -n "$ext_mon" ] && ext_args=(-LM "$ext_mon" -x 1800 -y 0)
+        gnome-monitor-config set -LpM eDP-1 -m $res -s $scale -x 0 -y 0 -t right \
+          -LM eDP-2 -m $res -s $scale -x 900 -y 0 -t right "${ext_args[@]}"
+
+      else
+        # Dual screen, bottom under top
+        sync_bottom_brightness
+        [ -n "$ext_mon" ] && ext_args=(-LM "$ext_mon" -x "$ext_x" -y 0)
+        gnome-monitor-config set -LpM eDP-1 -m $res -s $scale -x 0 -y 0 \
+          -LM eDP-2 -m $res -s $scale -x 0 -y $offset "${ext_args[@]}"
+      fi
+      last_state="$state"
+    fi
+
+    if [ "$kbd" = yes ] && [ "$orient" = landscape ]; then
+      bottom_off
+    else
+      sync_bottom_brightness
+    fi
+    sleep 1
+  done
+}
+
+case "$1" in
+  watch|watch-displays) watch_displays ;;
+  battery-home)
+    echo "Charge limit 80%"
+    echo 80 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold ;;
+  battery-travel)
+    echo "Charge limit 100%"
+    echo 100 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold ;;
+  *)
+    echo "Usage: $0 watch | battery-home | battery-travel"; exit 1 ;;
+esac

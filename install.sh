@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Install the ASUS Zenbook Duo (UX8406) setup for Debian + GNOME.
+# Run as your normal user (not root): it asks for sudo only where needed.
+set -euo pipefail
+
+REPO=$(cd "$(dirname "$0")" && pwd)
+BINDIR="$HOME/.local/bin"
+AUTOSTART="$HOME/.config/autostart"
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Run this as your normal user, not with sudo." >&2
+  exit 1
+fi
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+
+step "Installing packages"
+sudo apt-get update
+sudo apt-get install -y brightnessctl iio-sensor-proxy usbutils python3
+
+if ! command -v gnome-monitor-config > /dev/null; then
+  step "Building gnome-monitor-config (not packaged in Debian)"
+  sudo apt-get install -y git meson ninja-build pkg-config gcc libglib2.0-dev libcairo2-dev
+  tmp=$(mktemp -d)
+  git clone --depth 1 https://github.com/jadahl/gnome-monitor-config.git "$tmp/gmc"
+  meson setup "$tmp/gmc/build" "$tmp/gmc"
+  ninja -C "$tmp/gmc/build"
+  sudo ninja -C "$tmp/gmc/build" install
+  rm -rf "$tmp"
+fi
+
+step "Installing scripts in $BINDIR"
+mkdir -p "$BINDIR"
+install -m 755 "$REPO/bin/zenbook-duo-displays" "$BINDIR/"
+install -m 755 "$REPO/bin/zenbook-duo-keyboard" "$BINDIR/"
+
+step "Installing udev rules"
+sudo install -m 644 "$REPO/udev/70-zenbook-duo-keyboard.rules" /etc/udev/rules.d/
+if systemctl list-unit-files asusd.service > /dev/null 2>&1 \
+   && systemctl list-unit-files asusd.service | grep -q asusd; then
+  echo "asusd found: installing the hidraw leak workaround"
+  sudo install -m 644 "$REPO/udev/71-zenbook-duo-asusd.rules" /etc/udev/rules.d/
+  sudo systemctl restart asusd || true
+fi
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=hidraw
+
+step "Mapping touchscreens to their screens"
+# Both panels report the same EDID, so they are matched by connector name too.
+edid=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig \
+  --object-path /org/gnome/Mutter/DisplayConfig \
+  --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null \
+  | grep -oE "\('eDP-1', '[^']*', '[^']*', '[^']*'\)" | head -n 1 || true)
+vendor=$(echo "$edid" | cut -d"'" -f4); product=$(echo "$edid" | cut -d"'" -f6); serial=$(echo "$edid" | cut -d"'" -f8)
+: "${vendor:=SDC}" "${product:=0x419d}" "${serial:=0x00000000}"
+TS=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens
+gsettings set "$TS/04f3:425b/" output "['$vendor', '$product', '$serial', 'eDP-1']"   # top
+gsettings set "$TS/04f3:425a/" output "['$vendor', '$product', '$serial', 'eDP-2']"   # bottom
+
+step "Enabling autostart"
+mkdir -p "$AUTOSTART"
+for f in "$REPO"/autostart/*.desktop; do
+  sed "s|@BINDIR@|$BINDIR|g" "$f" > "$AUTOSTART/$(basename "$f")"
+done
+
+step "Starting services"
+pkill -f "zenbook-duo-displays watch" 2>/dev/null || true
+pkill -f "zenbook-duo-keyboard watch" 2>/dev/null || true
+setsid "$BINDIR/zenbook-duo-displays" watch > /dev/null 2>&1 < /dev/null &
+setsid "$BINDIR/zenbook-duo-keyboard" watch > /dev/null 2>&1 < /dev/null &
+
+cat <<EOF
+
+Done.
+ - Detach and re-attach the keyboard once so the new permissions apply.
+ - If the touchscreens are swapped, see "Troubleshooting" in README.md.
+ - Charge limit: zenbook-duo-displays battery-home (80%) / battery-travel (100%).
+EOF

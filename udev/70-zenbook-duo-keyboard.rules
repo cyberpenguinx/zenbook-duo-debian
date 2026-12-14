@@ -1,0 +1,5 @@
+# Let the logged-in user talk to the Zenbook Duo keyboard through hidraw
+# (backlight, special keys). Must sort before 73-seat-late.rules for uaccess to apply.
+SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1B2C.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1BB1.*", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1B2D.*", TAG+="uaccess"

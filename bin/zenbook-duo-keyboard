@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""ASUS Zenbook Duo (UX8406) keyboard: backlight and special keys, USB and Bluetooth.
+
+Usage:
+    zenbook-duo-keyboard 0|1|2|3   set backlight level (0 = off)
+    zenbook-duo-keyboard up|down   next / previous level
+    zenbook-duo-keyboard           re-apply the last saved level
+    zenbook-duo-keyboard watch     run forever (started at login):
+                                   F4 cycles the backlight, F5/F6 change screen brightness,
+                                   and on every attach/reconnect the keyboard is put in
+                                   "special keys" mode and the last level is restored.
+
+The keyboard is driven by hid-generic on Linux 6.12, which ignores the ASUS vendor
+reports. This talks to it through /dev/hidraw* with the same feature reports the
+kernel's hid-asus driver uses:
+    backlight:   5A BA C5 C4 <level>
+    Fn-lock off: 5A D0 4E 00   (F1-F12 send their special functions, Fn+Fx the F keys)
+"""
+import fcntl
+import glob
+import os
+import select
+import subprocess
+import sys
+import time
+
+STATE = os.path.expanduser("~/.config/zenbook-duo-kbd-level")
+# USB keyboard, newer USB revision, Bluetooth keyboard
+IDS = ("00000B05:00001B2C", "00000B05:00001BB1", "00000B05:00001B2D")
+
+REPORT_ID = 0x5A
+KEY_BACKLIGHT = 0xC7     # F4
+KEY_BRIGHT_DOWN = 0x10   # F5
+KEY_BRIGHT_UP = 0x20     # F6
+BRIGHTNESS_STEP = "5%"
+TOP_BACKLIGHT = "intel_backlight"
+
+
+def hidiocsfeature(length):
+    # _IOC(_IOC_WRITE | _IOC_READ, 'H', 0x06, length)
+    return (3 << 30) | (length << 16) | (ord("H") << 8) | 0x06
+
+
+def devices():
+    for h in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            uevent = open(h + "/device/uevent").read()
+        except OSError:
+            continue
+        if any(i in uevent for i in IDS):
+            yield "/dev/" + os.path.basename(h)
+
+
+def send_feature(payload):
+    """Send a 16-byte feature report to every keyboard interface; return errors."""
+    buf = bytearray(16)
+    buf[: len(payload)] = bytes(payload)
+    sent, errors = False, []
+    for dev in devices():
+        try:
+            with open(dev, "rb+", buffering=0) as f:
+                fcntl.ioctl(f, hidiocsfeature(len(buf)), bytes(buf))
+            sent = True
+        except OSError as e:
+            # Some interfaces reject the report (EPIPE): that is expected.
+            errors.append(f"{dev}: {e.strerror}")
+    return sent, errors
+
+
+def load_level():
+    try:
+        return max(0, min(3, int(open(STATE).read().strip())))
+    except (OSError, ValueError):
+        return 3
+
+
+def set_level(level):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE, "w") as f:
+        f.write(str(level))
+    return send_feature([REPORT_ID, 0xBA, 0xC5, 0xC4, level])
+
+
+def media_keys_mode():
+    send_feature([REPORT_ID, 0xD0, 0x4E, 0x00])
+
+
+def screen_brightness(change):
+    subprocess.run(
+        ["brightnessctl", f"--device={TOP_BACKLIGHT}", "-n", "set", change],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def watch():
+    fds = {}
+    last_scan = 0.0
+    last_backlight = 0.0
+    last_bright = 0.0
+    while True:
+        if time.time() - last_scan > 2:
+            last_scan = time.time()
+            present = set(devices())
+            for dev in list(fds):
+                if dev not in present:
+                    os.close(fds.pop(dev))
+            new = present - set(fds)
+            for dev in new:
+                try:
+                    fds[dev] = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+                except OSError:
+                    pass
+            if new:
+                # keyboard attached or reconnected
+                time.sleep(1)
+                media_keys_mode()
+                set_level(load_level())
+
+        if not fds:
+            time.sleep(1)
+            continue
+
+        ready, _, _ = select.select(list(fds.values()), [], [], 1)
+        for fd in ready:
+            try:
+                data = os.read(fd, 64)
+            except OSError:
+                for dev, f in list(fds.items()):
+                    if f == fd:
+                        os.close(fds.pop(dev))
+                continue
+            if len(data) < 2 or data[0] != REPORT_ID:
+                continue
+            key = data[1]
+            now = time.time()
+            if key in (KEY_BRIGHT_DOWN, KEY_BRIGHT_UP):
+                if now - last_bright < 0.05:
+                    continue  # same report delivered twice
+                last_bright = now
+                sign = "-" if key == KEY_BRIGHT_DOWN else "+"
+                screen_brightness(BRIGHTNESS_STEP + sign)
+            elif key == KEY_BACKLIGHT:
+                if now - last_backlight < 0.15:
+                    continue
+                last_backlight = now
+                set_level((load_level() + 1) % 4)
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else None
+    if arg == "watch":
+        watch()
+        return 0
+
+    current = load_level()
+    if arg is None:
+        level = current
+    elif arg == "up":
+        level = (current + 1) % 4
+    elif arg == "down":
+        level = max(0, current - 1)
+    elif arg in ("0", "1", "2", "3"):
+        level = int(arg)
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+
+    sent, errors = set_level(level)
+    if sent:
+        print(f"Keyboard backlight: level {level}")
+        return 0
+    if not errors:
+        print("Keyboard not found on /dev/hidraw*.", file=sys.stderr)
+    else:
+        print("Error:\n  " + "\n  ".join(errors), file=sys.stderr)
+        print("'Permission denied' -> install the udev rules (./install.sh).", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Remove everything install.sh added (packages and gnome-monitor-config are kept).
+set -uo pipefail
+
+BINDIR="$HOME/.local/bin"
+
+pkill -f "zenbook-duo-displays watch"
+pkill -f "zenbook-duo-keyboard watch"
+
+rm -f "$BINDIR/zenbook-duo-displays" "$BINDIR/zenbook-duo-keyboard"
+rm -f "$HOME/.config/autostart/zenbook-duo-displays.desktop" \
+      "$HOME/.config/autostart/zenbook-duo-keyboard.desktop"
+rm -f "$HOME/.config/zenbook-duo-kbd-level"
+
+dconf reset -f /org/gnome/desktop/peripherals/touchscreens/04f3:425a/
+dconf reset -f /org/gnome/desktop/peripherals/touchscreens/04f3:425b/
+
+sudo rm -f /etc/udev/rules.d/70-zenbook-duo-keyboard.rules \
+           /etc/udev/rules.d/71-zenbook-duo-asusd.rules
+sudo udevadm control --reload
+
+echo "Uninstalled."

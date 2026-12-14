@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Zenbook Duo Keyboard
+Exec=@BINDIR@/zenbook-duo-keyboard watch
+Icon=input-keyboard-symbolic
+Terminal=false
+X-GNOME-Autostart-enabled=true

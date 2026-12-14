@@ -1,0 +1,125 @@
+# ASUS Zenbook Duo (UX8406) on Debian + GNOME
+
+Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properly on
+**Debian 13 (trixie)** with **GNOME on Wayland**.
+
+*[Versione italiana più sotto.](#in-italiano)*
+
+## What it fixes
+
+| Problem | Fix |
+| --- | --- |
+| Bottom screen does not turn off when the keyboard is on it | Laptop mode: bottom screen off while the keyboard is attached |
+| Screen layout does not follow the keyboard / rotation | Automatic layout: laptop, dual screen (stacked), book mode (rotated left/right), external monitor on the right |
+| Bottom screen has its own brightness | Bottom screen always follows the top screen brightness |
+| Touch on the bottom screen does not work / acts on the top screen | Each touchscreen is mapped to its own screen |
+| Keyboard backlight never turns on | Backlight works, over **USB and Bluetooth** |
+| F4 (backlight), F5/F6 (brightness) do nothing | F4 cycles backlight off → 1 → 2 → 3, F5/F6 change screen brightness |
+| Keyboard stops responding after many attach/detach cycles (with `asusctl`) | Workaround for an `asusd` hidraw leak |
+
+The keyboard is put in "special keys" mode like on Windows: F1–F12 do their special
+function, **Fn + F1–F12** sends the normal F keys (e.g. Alt+Fn+F4 to close a window).
+
+## Install
+
+```bash
+git clone https://github.com/cyberpenguinx/zenbook-duo-debian.git
+cd zenbook-duo-debian
+./install.sh
+```
+
+Run it as your normal user; it asks for `sudo` when needed. Then detach and re-attach
+the keyboard once.
+
+It installs:
+
+- `~/.local/bin/zenbook-duo-displays`: screen layout and bottom-screen brightness
+- `~/.local/bin/zenbook-duo-keyboard`: keyboard backlight and special keys
+- autostart entries in `~/.config/autostart/` (both start at login)
+- udev rules in `/etc/udev/rules.d/`
+- touchscreen mapping in GNOME settings
+- packages: `brightnessctl`, `iio-sensor-proxy`, `usbutils`, and
+  [`gnome-monitor-config`](https://github.com/jadahl/gnome-monitor-config) built from source if missing
+
+To remove it: `./uninstall.sh`.
+
+## Usage
+
+Everything runs by itself after login. Manual commands:
+
+```bash
+zenbook-duo-keyboard 0|1|2|3        # keyboard backlight level
+zenbook-duo-keyboard up|down
+zenbook-duo-displays battery-home   # charge limit 80%
+zenbook-duo-displays battery-travel # charge limit 100%
+```
+
+## How it works
+
+- **Screens**: both internal panels (`eDP-1` top, `eDP-2` bottom) are 2880×1800 at scale 2.
+  `zenbook-duo-displays` checks every second whether the USB keyboard (`0b05:1b2c`) is
+  present, reads the orientation from `monitor-sensor`, and sets the layout with
+  `gnome-monitor-config`.
+- **Bottom brightness**: the top panel uses `intel_backlight`; the bottom one has
+  `card0-eDP-2-backlight` and `asus_screenpad`. Their percentage is kept equal to the top one.
+- **Touch**: the two panels report the *same* EDID (`SDC 0x419d`), so GNOME cannot tell them
+  apart. They are mapped with the 4-element form `[vendor, product, serial, connector]`:
+  `04f3:425b` (ELAN9008) → `eDP-1`, `04f3:425a` (ELAN9009) → `eDP-2`.
+- **Keyboard**: on kernel 6.12 the keyboard is handled by `hid-generic`, which ignores ASUS
+  vendor reports, so no `kbd_backlight` LED exists. `zenbook-duo-keyboard` talks to it through
+  `/dev/hidraw*` using the same feature reports as the kernel's `hid-asus` driver
+  (`5A BA C5 C4 <level>` for the backlight, `5A D0 4E 00` for the special-keys mode) and
+  listens for key reports `5A C7` (F4), `5A 10` (F5), `5A 20` (F6).
+- **asusd leak**: `asusd` keeps old `/dev/hidraw*` files open after the keyboard is detached.
+  After 64 of them the kernel can no longer create hidraw nodes for any new device. The udev
+  rule restarts `asusd` on every detach. It is installed only if `asusd` is present.
+
+## Troubleshooting
+
+**Touchscreens swapped** (touching the bottom acts on the top):
+
+```bash
+TS=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens
+gsettings set $TS/04f3:425b/ output "['SDC', '0x419d', '0x00000000', 'eDP-2']"
+gsettings set $TS/04f3:425a/ output "['SDC', '0x419d', '0x00000000', 'eDP-1']"
+```
+
+**Keyboard backlight: "Permission denied"**: the udev rule must be named `70-…` (before
+`73-seat-late.rules`), then detach and re-attach the keyboard.
+
+**Keyboard backlight: "Keyboard not found"**: check `ls /sys/class/hidraw/`. If the keyboard has
+no hidraw node and you use `asusctl`, run `sudo systemctl restart asusd` and re-attach the keyboard.
+
+## Tested on
+
+- ASUS Zenbook Duo UX8406MA (2024)
+- Debian 13 (trixie), kernel 6.12, GNOME 48 (Wayland)
+
+Other models / versions may need different IDs. Issues and pull requests are welcome.
+
+## Credits
+
+The display-switching approach is inspired by the work of the Zenbook Duo Linux community,
+in particular [alesya-h/zenbook-duo-2024-ux8406ma-linux](https://github.com/alesya-h/zenbook-duo-2024-ux8406ma-linux).
+Keyboard reports come from the Linux `hid-asus` driver.
+
+---
+
+## In italiano
+
+Script e configurazioni per far funzionare bene l'**ASUS Zenbook Duo 2024 (UX8406MA)** su
+**Debian 13** con **GNOME (Wayland)**:
+
+- layout automatico degli schermi (laptop, doppio schermo, modalità libro, monitor esterno);
+- schermo basso spento con la tastiera appoggiata, e con la stessa luminosità di quello alto;
+- touch di ciascuno schermo associato allo schermo giusto;
+- retroilluminazione tastiera funzionante, anche in Bluetooth;
+- F4 = retroilluminazione, F5/F6 = luminosità, come su Windows (Fn + Fx per i tasti F normali);
+- correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca.
+
+Installazione: `./install.sh` come utente normale (chiede `sudo` quando serve), poi stacca e
+riaggancia la tastiera una volta. Per rimuovere tutto: `./uninstall.sh`.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,6 @@
+# asusd (asusctl) does not close the keyboard's hidraw nodes when it is detached.
+# After ~64 attach/detach cycles the kernel runs out of hidraw minors and no new
+# HID device gets one. Restarting asusd on every detach/disconnect frees them.
+# Only installed when asusd is present.
+ACTION=="remove", SUBSYSTEM=="hidraw", ENV{DEVPATH}=="*:0B05:1B2C.*", RUN+="/usr/bin/systemctl --no-block restart asusd.service"
+ACTION=="remove", SUBSYSTEM=="hidraw", ENV{DEVPATH}=="*:0B05:1B2D.*", RUN+="/usr/bin/systemctl --no-block restart asusd.service"
