@@ -12,6 +12,9 @@ rm -f "$HOME/.config/autostart/zenbook-duo-displays.desktop" \
       "$HOME/.config/autostart/zenbook-duo-keyboard.desktop"
 rm -f "$HOME/.config/zenbook-duo-kbd-level"
 
+gnome-extensions disable zenbook-duo-osd@zenbook-duo-debian 2>/dev/null
+rm -rf "$HOME/.local/share/gnome-shell/extensions/zenbook-duo-osd@zenbook-duo-debian"
+
 dconf reset -f /org/gnome/desktop/peripherals/touchscreens/04f3:425a/
 dconf reset -f /org/gnome/desktop/peripherals/touchscreens/04f3:425b/
 

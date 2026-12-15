@@ -6,7 +6,9 @@ Usage:
     zenbook-duo-keyboard up|down   next / previous level
     zenbook-duo-keyboard           re-apply the last saved level
     zenbook-duo-keyboard watch     run forever (started at login):
-                                   F4 cycles the backlight, F5/F6 change screen brightness,
+                                   F4 cycles the backlight, F5/F6 change screen brightness
+                                   (through GNOME, with its on-screen bar; the backlight bar
+                                   needs the zenbook-duo-osd GNOME extension),
                                    and on every attach/reconnect the keyboard is put in
                                    "special keys" mode and the last level is restored.
 
@@ -20,6 +22,7 @@ import fcntl
 import glob
 import os
 import select
+import struct
 import subprocess
 import sys
 import time
@@ -85,9 +88,66 @@ def media_keys_mode():
     send_feature([REPORT_ID, 0xD0, 0x4E, 0x00])
 
 
-def screen_brightness(change):
+def show_backlight_osd(level):
+    """Ask the zenbook-duo-osd GNOME extension to show the on-screen bar (if installed)."""
+    try:
+        subprocess.Popen(
+            ["gdbus", "call", "--session", "--timeout", "1",
+             "--dest", "org.zenbookduo.Osd", "--object-path", "/org/zenbookduo/Osd",
+             "--method", "org.zenbookduo.Osd.ShowKeyboardBacklight", str(level), "3"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
+class VirtualKeys:
+    """Tiny /dev/uinput keyboard that can press the standard brightness keys.
+
+    GNOME then changes the brightness itself and shows its on-screen bar,
+    exactly as with a normal brightness key. Needs write access to
+    /dev/uinput (udev rule 70-zenbook-duo-keyboard.rules).
+    """
+
+    EV_SYN, EV_KEY = 0x00, 0x01
+    KEY_BRIGHTNESSDOWN, KEY_BRIGHTNESSUP = 224, 225
+    UI_SET_EVBIT = 0x40045564
+    UI_SET_KEYBIT = 0x40045565
+    UI_DEV_SETUP = 0x405C5503
+    UI_DEV_CREATE = 0x5501
+
+    def __init__(self):
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(self.fd, self.UI_SET_EVBIT, self.EV_KEY)
+        for key in (self.KEY_BRIGHTNESSDOWN, self.KEY_BRIGHTNESSUP):
+            fcntl.ioctl(self.fd, self.UI_SET_KEYBIT, key)
+        # struct uinput_setup: input_id (bustype, vendor, product, version), name[80], ff_effects_max
+        setup = struct.pack("HHHH80sI", 0x06, 0x0B05, 0x1B2C, 1,
+                            b"Zenbook Duo virtual brightness keys", 0)
+        fcntl.ioctl(self.fd, self.UI_DEV_SETUP, setup)
+        fcntl.ioctl(self.fd, self.UI_DEV_CREATE)
+
+    def _emit(self, etype, code, value):
+        os.write(self.fd, struct.pack("llHHi", 0, 0, etype, code, value))
+
+    def press(self, key):
+        self._emit(self.EV_KEY, key, 1)
+        self._emit(self.EV_SYN, 0, 0)
+        self._emit(self.EV_KEY, key, 0)
+        self._emit(self.EV_SYN, 0, 0)
+
+
+def screen_brightness(up, vkeys):
+    if vkeys is not None:
+        try:
+            vkeys.press(vkeys.KEY_BRIGHTNESSUP if up else vkeys.KEY_BRIGHTNESSDOWN)
+            return
+        except OSError:
+            pass
+    # fallback without /dev/uinput access: no on-screen bar
     subprocess.run(
-        ["brightnessctl", f"--device={TOP_BACKLIGHT}", "-n", "set", change],
+        ["brightnessctl", f"--device={TOP_BACKLIGHT}", "-n", "set",
+         BRIGHTNESS_STEP + ("+" if up else "-")],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
@@ -98,6 +158,11 @@ def watch():
     last_scan = 0.0
     last_backlight = 0.0
     last_bright = 0.0
+    vkeys = None
+    try:
+        vkeys = VirtualKeys()
+    except OSError:
+        pass  # no /dev/uinput access: F5/F6 fall back to brightnessctl
     while True:
         if time.time() - last_scan > 2:
             last_scan = time.time()
@@ -140,13 +205,14 @@ def watch():
                 if now - last_bright < 0.05:
                     continue  # same report delivered twice
                 last_bright = now
-                sign = "-" if key == KEY_BRIGHT_DOWN else "+"
-                screen_brightness(BRIGHTNESS_STEP + sign)
+                screen_brightness(key == KEY_BRIGHT_UP, vkeys)
             elif key == KEY_BACKLIGHT:
                 if now - last_backlight < 0.15:
                     continue
                 last_backlight = now
-                set_level((load_level() + 1) % 4)
+                level = (load_level() + 1) % 4
+                set_level(level)
+                show_backlight_osd(level)
 
 
 def main():

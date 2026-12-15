@@ -48,6 +48,7 @@ if systemctl list-unit-files asusd.service > /dev/null 2>&1 \
 fi
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
+sudo udevadm trigger --name-match=uinput
 
 step "Lowering Bluetooth LE latency (smooth touchpad when the keyboard is detached)"
 # BlueZ defaults to a 30-50 ms connection interval, which makes the Bluetooth
@@ -76,6 +77,21 @@ TS=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touc
 gsettings set "$TS/04f3:425b/" output "['$vendor', '$product', '$serial', 'eDP-1']"   # top
 gsettings set "$TS/04f3:425a/" output "['$vendor', '$product', '$serial', 'eDP-2']"   # bottom
 
+step "Installing the GNOME extension for the keyboard backlight bar"
+EXT_UUID=zenbook-duo-osd@zenbook-duo-debian
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/$EXT_UUID"
+mkdir -p "$EXT_DIR"
+cp "$REPO/gnome-extension/$EXT_UUID/"* "$EXT_DIR/"
+# GNOME on Wayland only discovers new extensions at login: add it to the enabled list now.
+python3 - "$EXT_UUID" <<'PY'
+import ast, subprocess, sys
+uuid = sys.argv[1]
+raw = subprocess.check_output(["gsettings", "get", "org.gnome.shell", "enabled-extensions"], text=True).strip()
+cur = ast.literal_eval(raw.removeprefix("@as "))
+if uuid not in cur:
+    subprocess.check_call(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(cur + [uuid])])
+PY
+
 step "Enabling autostart"
 mkdir -p "$AUTOSTART"
 for f in "$REPO"/autostart/*.desktop; do
@@ -92,6 +108,7 @@ cat <<EOF
 
 Done.
  - Detach and re-attach the keyboard once so the new permissions apply.
+ - Log out and back in once to load the GNOME extension (keyboard backlight bar).
  - If the touchscreens are swapped, see "Troubleshooting" in README.md.
  - Charge limit: zenbook-duo-displays battery-home (80%) / battery-travel (100%).
 EOF

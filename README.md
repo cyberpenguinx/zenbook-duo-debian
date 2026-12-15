@@ -14,7 +14,7 @@ Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properl
 | Bottom screen has its own brightness | Bottom screen always follows the top screen brightness |
 | Touch on the bottom screen does not work / acts on the top screen | Each touchscreen is mapped to its own screen |
 | Keyboard backlight never turns on | Backlight works, over **USB and Bluetooth** |
-| F4 (backlight), F5/F6 (brightness) do nothing | F4 cycles backlight off → 1 → 2 → 3, F5/F6 change screen brightness |
+| F4 (backlight), F5/F6 (brightness) do nothing | F4 cycles backlight off → 1 → 2 → 3, F5/F6 change screen brightness, both with the GNOME on-screen bar |
 | Keyboard stops responding after many attach/detach cycles (with `asusctl`) | Workaround for an `asusd` hidraw leak |
 | Touchpad stutters when the keyboard is on Bluetooth | Shorter Bluetooth LE connection interval (7.5–11 ms) |
 
@@ -30,7 +30,7 @@ cd zenbook-duo-debian
 ```
 
 Run it as your normal user; it asks for `sudo` when needed. Then detach and re-attach
-the keyboard once.
+the keyboard once, and log out and back in once (to load the GNOME extension).
 
 It installs:
 
@@ -39,6 +39,8 @@ It installs:
 - autostart entries in `~/.config/autostart/` (both start at login)
 - udev rules in `/etc/udev/rules.d/`
 - touchscreen mapping in GNOME settings
+- a small GNOME extension (`zenbook-duo-osd`) that shows the on-screen bar for the keyboard
+  backlight; GNOME does not let other programs show it
 - shorter Bluetooth LE connection interval in `/etc/bluetooth/main.conf` (backup in
   `main.conf.zenbook-duo.bak`); uses a bit more keyboard battery on Bluetooth
 - packages: `brightnessctl`, `iio-sensor-proxy`, `usbutils`, and
@@ -72,7 +74,9 @@ zenbook-duo-displays battery-travel # charge limit 100%
   vendor reports, so no `kbd_backlight` LED exists. `zenbook-duo-keyboard` talks to it through
   `/dev/hidraw*` using the same feature reports as the kernel's `hid-asus` driver
   (`5A BA C5 C4 <level>` for the backlight, `5A D0 4E 00` for the special-keys mode) and
-  listens for key reports `5A C7` (F4), `5A 10` (F5), `5A 20` (F6).
+  listens for key reports `5A C7` (F4), `5A 10` (F5), `5A 20` (F6). F5/F6 press the standard
+  brightness keys on a small `/dev/uinput` virtual keyboard, so GNOME changes the brightness
+  and shows its bar (the udev rule gives the logged-in user access to `/dev/uinput`).
 - **asusd leak**: `asusd` keeps old `/dev/hidraw*` files open after the keyboard is detached.
   After 64 of them the kernel can no longer create hidraw nodes for any new device. On every
   detach the udev rule starts `zenbook-duo-asusd-restart.service`, a oneshot that waits 3 s and

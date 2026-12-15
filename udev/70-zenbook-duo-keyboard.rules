@@ -3,3 +3,7 @@
 SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1B2C.*", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1BB1.*", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1B2D.*", TAG+="uaccess"
+
+# Let the logged-in user create the virtual keyboard that presses the standard
+# brightness keys for F5/F6, so GNOME shows its brightness bar (same as Steam's rule).
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

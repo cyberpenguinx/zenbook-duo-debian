@@ -1,0 +1,7 @@
+{
+  "uuid": "zenbook-duo-osd@zenbook-duo-debian",
+  "name": "Zenbook Duo OSD",
+  "description": "Shows the GNOME on-screen bar for the ASUS Zenbook Duo keyboard backlight (used by zenbook-duo-keyboard).",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://github.com/cyberpenguinx/zenbook-duo-debian"
+}
