@@ -49,6 +49,7 @@ fi
 sudo udevadm control --reload
 sudo udevadm trigger --subsystem-match=hidraw
 sudo udevadm trigger --name-match=uinput
+sudo udevadm trigger --subsystem-match=power_supply
 
 step "Lowering Bluetooth LE latency (smooth touchpad when the keyboard is detached)"
 # BlueZ defaults to a 30-50 ms connection interval, which makes the Bluetooth

@@ -17,9 +17,25 @@ Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properl
 | F4 (backlight), F5/F6 (brightness) do nothing | F4 cycles backlight off → 1 → 2 → 3, F5/F6 change screen brightness, both with the GNOME on-screen bar |
 | Keyboard stops responding after many attach/detach cycles (with `asusctl`) | Workaround for an `asusd` hidraw leak |
 | Touchpad stutters when the keyboard is on Bluetooth | Shorter Bluetooth LE connection interval (7.5–11 ms) |
+| F8–F12 and the key next to F12 do nothing | They do what their icon shows (see the table below) |
+| No way to see the keyboard battery | Keyboard battery in the top bar (red at 15% or less) |
+| Charge limit needs `sudo` and is lost on reboot | Set without password, re-applied at every login |
 
 The keyboard is put in "special keys" mode like on Windows: F1–F12 do their special
 function, **Fn + F1–F12** sends the normal F keys (e.g. Alt+Fn+F4 to close a window).
+
+| Key | Function |
+| --- | --- |
+| F1 / F2 / F3 | Mute / volume down / volume up (handled by GNOME) |
+| F4 | Keyboard backlight off → 1 → 2 → 3, with on-screen bar |
+| F5 / F6 | Screen brightness, with on-screen bar (the bottom screen follows) |
+| F7 | GNOME display mode switcher (Super+P). Note: it overrides the automatic layout until the keyboard or rotation changes |
+| F8 | Swap the windows of the top and bottom screens |
+| F9 | Microphone mute |
+| F10 | Sends nothing over Bluetooth |
+| F11 | Emoji picker (GNOME Characters) |
+| F12 | GNOME Settings (the MyASUS key on Windows) |
+| Key between F12 and PrtSc | Bottom screen off / on (when the keyboard is detached) |
 
 ## Install
 
@@ -39,8 +55,11 @@ It installs:
 - autostart entries in `~/.config/autostart/` (both start at login)
 - udev rules in `/etc/udev/rules.d/`
 - touchscreen mapping in GNOME settings
-- a small GNOME extension (`zenbook-duo-osd`) that shows the on-screen bar for the keyboard
-  backlight; GNOME does not let other programs show it
+- a small GNOME extension (`zenbook-duo-osd`): on-screen bar for the keyboard backlight,
+  window swap between the screens, keyboard battery in the top bar (GNOME does not let
+  other programs do these)
+- udev permissions for the logged-in user on the keyboard (`hidraw`) and `/dev/uinput`, and for
+  the `sudo` group on the battery charge limit
 - shorter Bluetooth LE connection interval in `/etc/bluetooth/main.conf` (backup in
   `main.conf.zenbook-duo.bak`); uses a bit more keyboard battery on Bluetooth
 - packages: `brightnessctl`, `iio-sensor-proxy`, `usbutils`, and
@@ -55,7 +74,7 @@ Everything runs by itself after login. Manual commands:
 ```bash
 zenbook-duo-keyboard 0|1|2|3        # keyboard backlight level
 zenbook-duo-keyboard up|down
-zenbook-duo-displays battery-home   # charge limit 80%
+zenbook-duo-displays battery-home   # charge limit 80%  (no password, kept across reboots)
 zenbook-duo-displays battery-travel # charge limit 100%
 ```
 
@@ -74,9 +93,15 @@ zenbook-duo-displays battery-travel # charge limit 100%
   vendor reports, so no `kbd_backlight` LED exists. `zenbook-duo-keyboard` talks to it through
   `/dev/hidraw*` using the same feature reports as the kernel's `hid-asus` driver
   (`5A BA C5 C4 <level>` for the backlight, `5A D0 4E 00` for the special-keys mode) and
-  listens for key reports `5A C7` (F4), `5A 10` (F5), `5A 20` (F6). F5/F6 press the standard
-  brightness keys on a small `/dev/uinput` virtual keyboard, so GNOME changes the brightness
-  and shows its bar (the udev rule gives the logged-in user access to `/dev/uinput`).
+  listens for the ASUS key reports: `5A C7` (F4), `5A 10`/`5A 20` (F5/F6), `5A 9C` (F8),
+  `5A 7C` (F9), `5A 7E` (F11), `5A 86` (F12), `5A 6A` (key next to F12) and `5A 3D <percent>`
+  (battery, every ~30 s). F5/F6 and F9 press the standard brightness / mic-mute keys on a small
+  `/dev/uinput` virtual keyboard, so GNOME handles them and shows its own on-screen feedback.
+- **GNOME extension**: `zenbook-duo-osd` exposes D-Bus methods (`ShowKeyboardBacklight`,
+  `SwapScreens`, `SetKeyboardBattery`) that the keyboard script calls.
+- **Charge limit**: a udev rule makes `charge_control_end_threshold` writable by the `sudo` group;
+  the chosen value is saved in `~/.config/zenbook-duo-charge-limit` and re-applied at login,
+  because the firmware resets it to 100% on reboot.
 - **asusd leak**: `asusd` keeps old `/dev/hidraw*` files open after the keyboard is detached.
   After 64 of them the kernel can no longer create hidraw nodes for any new device. On every
   detach the udev rule starts `zenbook-duo-asusd-restart.service`, a oneshot that waits 3 s and
@@ -123,12 +148,16 @@ Script e configurazioni per far funzionare bene l'**ASUS Zenbook Duo 2024 (UX840
 - schermo basso spento con la tastiera appoggiata, e con la stessa luminosità di quello alto;
 - touch di ciascuno schermo associato allo schermo giusto;
 - retroilluminazione tastiera funzionante, anche in Bluetooth;
-- F4 = retroilluminazione, F5/F6 = luminosità, come su Windows (Fn + Fx per i tasti F normali);
+- F4 = retroilluminazione, F5/F6 = luminosità, F8 = scambia le finestre tra gli schermi,
+  F9 = muto microfono, F11 = emoji, F12 = Impostazioni, tasto accanto a F12 = schermo basso
+  acceso/spento, come su Windows (Fn + Fx per i tasti F normali);
+- batteria della tastiera sempre visibile nella barra in alto;
+- soglia di carica della batteria senza password, mantenuta dopo il riavvio;
 - correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca;
 - trackpad fluido anche con la tastiera in Bluetooth.
 
 Installazione: `./install.sh` come utente normale (chiede `sudo` quando serve), poi stacca e
-riaggancia la tastiera una volta. Per rimuovere tutto: `./uninstall.sh`.
+riaggancia la tastiera una volta ed esci e rientra nella sessione. Per rimuovere tutto: `./uninstall.sh`.
 
 ## License
 

@@ -7,3 +7,7 @@ SUBSYSTEM=="hidraw", KERNELS=="*:0B05:1B2D.*", TAG+="uaccess"
 # Let the logged-in user create the virtual keyboard that presses the standard
 # brightness keys for F5/F6, so GNOME shows its brightness bar (same as Steam's rule).
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# Let administrators (sudo group) change the battery charge limit without a password
+# (zenbook-duo-displays battery-home / battery-travel, re-applied at every login).
+SUBSYSTEM=="power_supply", KERNEL=="BAT0", RUN+="/bin/sh -c 'f=/sys%p/charge_control_end_threshold; [ -f $$f ] && chgrp sudo $$f && chmod g+w $$f'"

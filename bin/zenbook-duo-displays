@@ -2,7 +2,8 @@
 # ASUS Zenbook Duo (UX8406) - automatic screen layout for GNOME (Wayland).
 #
 #   zenbook-duo-displays watch      run forever (started at login)
-#   zenbook-duo-displays battery-home | battery-travel
+#   zenbook-duo-displays battery-home      charge limit 80% (kept across reboots)
+#   zenbook-duo-displays battery-travel    charge limit 100%
 #
 # Modes:
 #   keyboard attached + landscape  -> laptop mode, bottom screen off
@@ -17,6 +18,21 @@ offset=900   # logical height of the top screen (1800 / scale)
 ext_x=1440   # logical width of the top screen (2880 / scale)
 
 KBD_USB_ID="0b05:1b2c"
+# created/removed by zenbook-duo-keyboard (key between F12 and PrtSc)
+BOTTOM_OFF_FLAG="${XDG_RUNTIME_DIR:-/tmp}/zenbook-duo-bottom-off"
+CHARGE_FILE="/sys/class/power_supply/BAT0/charge_control_end_threshold"
+CHARGE_SAVED="$HOME/.config/zenbook-duo-charge-limit"
+
+# Write the charge limit. The udev rule makes the file writable by the sudo
+# group; otherwise fall back to sudo.
+set_charge_limit() {
+  [ -f "$CHARGE_FILE" ] || return 1
+  if [ -w "$CHARGE_FILE" ]; then
+    echo "$1" > "$CHARGE_FILE"
+  else
+    echo "$1" | sudo tee "$CHARGE_FILE" > /dev/null
+  fi
+}
 
 keyboard_is_attached() {
   lsusb | grep -qi "$KBD_USB_ID"
@@ -56,7 +72,10 @@ watch_displays() {
   local sensor_pid=$!
   trap 'kill $sensor_pid 2>/dev/null; rm -f "$sensor_file"' EXIT
 
-  local last_state="none" ext_mon kbd last_line orient state
+  # the firmware forgets the charge limit on reboot: re-apply the saved one
+  [ -f "$CHARGE_SAVED" ] && [ -w "$CHARGE_FILE" ] && set_charge_limit "$(cat "$CHARGE_SAVED")"
+
+  local last_state="none" ext_mon kbd last_line orient state top_only
   while true; do
     ext_mon=$(get_external_monitor)
     kbd=$(keyboard_is_attached && echo yes || echo no)
@@ -69,13 +88,19 @@ watch_displays() {
       *)          orient="landscape" ;;
     esac
 
-    state="$kbd-$ext_mon-$orient"
+    # only the top screen: keyboard on it, or bottom switched off with its key
+    top_only=no
+    if [ "$orient" = landscape ] && { [ "$kbd" = yes ] || [ -e "$BOTTOM_OFF_FLAG" ]; }; then
+      top_only=yes
+    fi
+
+    state="$kbd-$ext_mon-$orient-$top_only"
     if [ "$state" != "$last_state" ]; then
       echo "state: $state"
       ext_args=()
 
-      if [ "$kbd" = yes ] && [ "$orient" = landscape ]; then
-        # Laptop mode: only the top screen
+      if [ "$top_only" = yes ]; then
+        # Laptop mode (or bottom switched off): only the top screen
         bottom_off
         [ -n "$ext_mon" ] && ext_args=(-LM "$ext_mon" -x "$ext_x" -y 0)
         gnome-monitor-config set -LpM eDP-1 -m $res -s $scale -x 0 -y 0 "${ext_args[@]}"
@@ -103,7 +128,7 @@ watch_displays() {
       last_state="$state"
     fi
 
-    if [ "$kbd" = yes ] && [ "$orient" = landscape ]; then
+    if [ "$top_only" = yes ]; then
       bottom_off
     else
       sync_bottom_brightness
@@ -114,12 +139,14 @@ watch_displays() {
 
 case "$1" in
   watch|watch-displays) watch_displays ;;
-  battery-home)
-    echo "Charge limit 80%"
-    echo 80 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold ;;
-  battery-travel)
-    echo "Charge limit 100%"
-    echo 100 | sudo tee /sys/class/power_supply/BAT0/charge_control_end_threshold ;;
+  battery-home|battery-travel)
+    limit=80; [ "$1" = battery-travel ] && limit=100
+    if set_charge_limit "$limit"; then
+      mkdir -p "$(dirname "$CHARGE_SAVED")"; echo "$limit" > "$CHARGE_SAVED"
+      echo "Charge limit: $(cat "$CHARGE_FILE")%"
+    else
+      echo "Could not set the charge limit" >&2; exit 1
+    fi ;;
   *)
     echo "Usage: $0 watch | battery-home | battery-travel"; exit 1 ;;
 esac

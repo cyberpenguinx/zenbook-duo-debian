@@ -10,7 +10,8 @@ pkill -f "zenbook-duo-keyboard watch"
 rm -f "$BINDIR/zenbook-duo-displays" "$BINDIR/zenbook-duo-keyboard"
 rm -f "$HOME/.config/autostart/zenbook-duo-displays.desktop" \
       "$HOME/.config/autostart/zenbook-duo-keyboard.desktop"
-rm -f "$HOME/.config/zenbook-duo-kbd-level"
+rm -f "$HOME/.config/zenbook-duo-kbd-level" "$HOME/.config/zenbook-duo-charge-limit"
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/zenbook-duo-bottom-off"
 
 gnome-extensions disable zenbook-duo-osd@zenbook-duo-debian 2>/dev/null
 rm -rf "$HOME/.local/share/gnome-shell/extensions/zenbook-duo-osd@zenbook-duo-debian"
