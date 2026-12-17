@@ -63,6 +63,24 @@ bottom_off() {
   brightnessctl --device="asus_screenpad" set 0 > /dev/null 2>&1
 }
 
+# Map each touchscreen to its panel. The [vendor, product, serial] part is read
+# from GNOME, so it stays right if night-light-fix.sh changed the top serial.
+map_touch() {
+  local state ts=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens
+  state=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig \
+    --object-path /org/gnome/Mutter/DisplayConfig \
+    --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null) || return 1
+  map_one() {  # $1 = touchscreen vendor:product, $2 = connector
+    local id
+    id=$(grep -oE "\('$2', '[^']*', '[^']*', '[^']*'\)" <<< "$state" | head -n 1)
+    [ -n "$id" ] || return 0
+    gsettings set "$ts/$1/" output \
+      "['$(cut -d"'" -f4 <<< "$id")', '$(cut -d"'" -f6 <<< "$id")', '$(cut -d"'" -f8 <<< "$id")', '$2']"
+  }
+  map_one 04f3:425b eDP-1   # top (ELAN9008)
+  map_one 04f3:425a eDP-2   # bottom (ELAN9009)
+}
+
 watch_displays() {
   local sensor_file
   sensor_file=$(mktemp -t zenbook-duo-sensor.XXXXXX)
@@ -70,7 +88,14 @@ watch_displays() {
   # and make the file (read every second) grow forever.
   monitor-sensor --accel > "$sensor_file" 2>&1 &
   local sensor_pid=$!
-  trap 'kill $sensor_pid 2>/dev/null; rm -f "$sensor_file"' EXIT
+  # Keep the light sensor claimed too (output discarded). Otherwise, after a resume
+  # from suspend, GNOME's own claim has to wake the sensor from cold, takes longer
+  # than its 25 s timeout, and automatic brightness stays off until the next login.
+  monitor-sensor --light > /dev/null 2>&1 &
+  local light_pid=$!
+  trap 'kill $sensor_pid $light_pid 2>/dev/null; rm -f "$sensor_file"' EXIT
+
+  map_touch
 
   # the firmware forgets the charge limit on reboot: re-apply the saved one
   [ -f "$CHARGE_SAVED" ] && [ -w "$CHARGE_FILE" ] && set_charge_limit "$(cat "$CHARGE_SAVED")"
@@ -139,6 +164,7 @@ watch_displays() {
 
 case "$1" in
   watch|watch-displays) watch_displays ;;
+  map-touch) map_touch ;;
   battery-home|battery-travel)
     limit=80; [ "$1" = battery-travel ] && limit=100
     if set_charge_limit "$limit"; then
@@ -148,5 +174,5 @@ case "$1" in
       echo "Could not set the charge limit" >&2; exit 1
     fi ;;
   *)
-    echo "Usage: $0 watch | battery-home | battery-travel"; exit 1 ;;
+    echo "Usage: $0 watch | map-touch | battery-home | battery-travel"; exit 1 ;;
 esac

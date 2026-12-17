@@ -20,6 +20,8 @@ Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properl
 | F8–F12 and the key next to F12 do nothing | They do what their icon shows (see the table below) |
 | No way to see the keyboard battery | Keyboard battery in the top bar (red at 15% or less) |
 | Charge limit needs `sudo` and is lost on reboot | Set without password, re-applied at every login |
+| Automatic brightness stops working after suspend | The light sensor is kept awake, so GNOME can always read it |
+| Night Light does nothing on any screen | Optional fix: the top panel gets its own EDID serial number (see below) |
 
 The keyboard is put in "special keys" mode like on Windows: F1–F12 do their special
 function, **Fn + F1–F12** sends the normal F keys (e.g. Alt+Fn+F4 to close a window).
@@ -67,6 +69,24 @@ It installs:
 
 To remove it: `./uninstall.sh`.
 
+### Night Light fix (optional)
+
+The two panels ship with the **same EDID, serial number included**. GNOME keys its colour
+devices by vendor/product/serial, so the two panels overwrite each other and Night Light is
+never applied to them; colord sees the duplicate too and stops assigning colour profiles to
+any screen, external monitors included.
+
+`install.sh` asks whether to apply the fix (or run `./night-light-fix.sh` later). It:
+
+- copies the top panel's EDID with only the serial number changed (0 → 1) and the checksum
+  updated to `/lib/firmware/edid/zenbook-duo-edp1.bin`, and adds it to the initramfs;
+- adds `drm.edid_firmware=eDP-1:edid/zenbook-duo-edp1.bin` to `GRUB_CMDLINE_LINUX_DEFAULT`
+  (backup in `/etc/default/grub.zenbook-duo.bak`).
+
+Reboot afterwards. Resolution, refresh rate, brightness and colours do not change. The
+touchscreens are re-mapped to the new serial automatically at login. To undo:
+`./night-light-fix.sh --remove` and reboot.
+
 ## Usage
 
 Everything runs by itself after login. Manual commands:
@@ -88,7 +108,11 @@ zenbook-duo-displays battery-travel # charge limit 100%
   `card0-eDP-2-backlight` and `asus_screenpad`. Their percentage is kept equal to the top one.
 - **Touch**: the two panels report the *same* EDID (`SDC 0x419d`), so GNOME cannot tell them
   apart. They are mapped with the 4-element form `[vendor, product, serial, connector]`:
-  `04f3:425b` (ELAN9008) → `eDP-1`, `04f3:425a` (ELAN9009) → `eDP-2`.
+  `04f3:425b` (ELAN9008) → `eDP-1`, `04f3:425a` (ELAN9009) → `eDP-2`. The values are read
+  from GNOME at every login (`zenbook-duo-displays map-touch`).
+- **Automatic brightness**: after a resume from suspend, GNOME's request for the light sensor
+  can time out (25 s) while the sensor wakes up, and GNOME never retries until the next login.
+  `zenbook-duo-displays` keeps a `monitor-sensor --light` running so the sensor stays awake.
 - **Keyboard**: on kernel 6.12 the keyboard is handled by `hid-generic`, which ignores ASUS
   vendor reports, so no `kbd_backlight` LED exists. `zenbook-duo-keyboard` talks to it through
   `/dev/hidraw*` using the same feature reports as the kernel's `hid-asus` driver
@@ -110,13 +134,15 @@ zenbook-duo-displays battery-travel # charge limit 100%
 
 ## Troubleshooting
 
-**Touchscreens swapped** (touching the bottom acts on the top):
+**Touchscreens swapped** (touching the bottom acts on the top): run
+`zenbook-duo-displays map-touch`. If they are still swapped, your panels are wired the other
+way: swap `04f3:425b` and `04f3:425a` in `map_touch()` in `bin/zenbook-duo-displays`.
 
-```bash
-TS=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens
-gsettings set $TS/04f3:425b/ output "['SDC', '0x419d', '0x00000000', 'eDP-2']"
-gsettings set $TS/04f3:425a/ output "['SDC', '0x419d', '0x00000000', 'eDP-1']"
-```
+**Top screen black after the Night Light fix**: in the GRUB menu press `e`, delete
+`drm.edid_firmware=eDP-1:edid/zenbook-duo-edp1.bin` from the `linux` line and press F10. Once
+logged in, run `./night-light-fix.sh --remove`.
+
+**Automatic brightness stopped working**: `pkill -KILL -x gsd-power` (GNOME restarts it at once).
 
 **Keyboard backlight: "Permission denied"**: the udev rule must be named `70-…` (before
 `73-seat-late.rules`), then detach and re-attach the keyboard.
@@ -154,7 +180,13 @@ Script e configurazioni per far funzionare bene l'**ASUS Zenbook Duo 2024 (UX840
 - batteria della tastiera sempre visibile nella barra in alto;
 - soglia di carica della batteria senza password, mantenuta dopo il riavvio;
 - correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca;
-- trackpad fluido anche con la tastiera in Bluetooth.
+- trackpad fluido anche con la tastiera in Bluetooth;
+- luminosità automatica che continua a funzionare dopo la sospensione;
+- luce notturna funzionante (facoltativo, `./night-light-fix.sh`): i due schermi hanno lo stesso
+  EDID, anche il numero di serie, e GNOME non riesce a gestirne i colori. Lo script fa caricare
+  all'avvio una copia dell'EDID dello schermo alto con solo il numero di serie cambiato. Se dopo
+  il riavvio lo schermo alto resta nero: nel menu di GRUB premi `e`, cancella
+  `drm.edid_firmware=...` e premi F10, poi `./night-light-fix.sh --remove`.
 
 Installazione: `./install.sh` come utente normale (chiede `sudo` quando serve), poi stacca e
 riaggancia la tastiera una volta ed esci e rientra nella sessione. Per rimuovere tutto: `./uninstall.sh`.

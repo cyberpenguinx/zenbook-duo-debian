@@ -67,16 +67,9 @@ else
 fi
 
 step "Mapping touchscreens to their screens"
-# Both panels report the same EDID, so they are matched by connector name too.
-edid=$(gdbus call --session --dest org.gnome.Mutter.DisplayConfig \
-  --object-path /org/gnome/Mutter/DisplayConfig \
-  --method org.gnome.Mutter.DisplayConfig.GetCurrentState 2>/dev/null \
-  | grep -oE "\('eDP-1', '[^']*', '[^']*', '[^']*'\)" | head -n 1 || true)
-vendor=$(echo "$edid" | cut -d"'" -f4); product=$(echo "$edid" | cut -d"'" -f6); serial=$(echo "$edid" | cut -d"'" -f8)
-: "${vendor:=SDC}" "${product:=0x419d}" "${serial:=0x00000000}"
-TS=org.gnome.desktop.peripherals.touchscreen:/org/gnome/desktop/peripherals/touchscreens
-gsettings set "$TS/04f3:425b/" output "['$vendor', '$product', '$serial', 'eDP-1']"   # top
-gsettings set "$TS/04f3:425a/" output "['$vendor', '$product', '$serial', 'eDP-2']"   # bottom
+# Both panels report the same EDID, so they are matched by connector name too
+# (done again at every login by zenbook-duo-displays).
+"$BINDIR/zenbook-duo-displays" map-touch || echo "GNOME not reachable: mapping will be done at login"
 
 step "Installing the GNOME extension for the keyboard backlight bar"
 EXT_UUID=zenbook-duo-osd@zenbook-duo-debian
@@ -92,6 +85,19 @@ cur = ast.literal_eval(raw.removeprefix("@as "))
 if uuid not in cur:
     subprocess.check_call(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(cur + [uuid])])
 PY
+
+step "Night Light fix (optional)"
+# The two panels have identical EDIDs, so GNOME's Night Light / colour management
+# does not work on them. night-light-fix.sh gives the top panel its own serial at boot.
+if grep -q "drm.edid_firmware=eDP-1" /proc/cmdline; then
+  echo "Already active"
+else
+  read -r -p "Fix Night Light? It changes the boot parameters (see README) [y/N] " ans || ans=n
+  case "$ans" in
+    [yYsS]*) "$REPO/night-light-fix.sh"; NEED_REBOOT=1 ;;
+    *) echo "Skipped. You can run ./night-light-fix.sh later." ;;
+  esac
+fi
 
 step "Enabling autostart"
 mkdir -p "$AUTOSTART"
@@ -113,3 +119,5 @@ Done.
  - If the touchscreens are swapped, see "Troubleshooting" in README.md.
  - Charge limit: zenbook-duo-displays battery-home (80%) / battery-travel (100%).
 EOF
+[ "${NEED_REBOOT:-0}" = 1 ] && echo " - Reboot to apply the Night Light fix."
+true

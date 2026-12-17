@@ -25,6 +25,10 @@ sudo udevadm control --reload
 sudo rm -f /etc/systemd/system/zenbook-duo-asusd-restart.service
 sudo systemctl daemon-reload
 
+if [ -f /lib/firmware/edid/zenbook-duo-edp1.bin ]; then
+  "$(dirname "$0")/night-light-fix.sh" --remove
+fi
+
 if [ -f /etc/bluetooth/main.conf.zenbook-duo.bak ]; then
   sudo mv /etc/bluetooth/main.conf.zenbook-duo.bak /etc/bluetooth/main.conf
   sudo systemctl restart bluetooth
