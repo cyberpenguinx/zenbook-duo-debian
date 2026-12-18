@@ -99,6 +99,70 @@ def set_level(level):
     return send_feature([REPORT_ID, 0xBA, 0xC5, 0xC4, level])
 
 
+def send_level(level):
+    """Set the backlight without saving it (used while the lid is closed / asleep)."""
+    return send_feature([REPORT_ID, 0xBA, 0xC5, 0xC4, level])
+
+
+def usb_attached():
+    return any("00000B05:00001B2C" in open(h + "/device/uevent").read()
+               for h in glob.glob("/sys/class/hidraw/hidraw*")
+               if os.path.exists(h + "/device/uevent"))
+
+
+class PowerEvents:
+    """Lid and suspend events from the system bus, read through `gdbus monitor`.
+
+    Nothing switches the backlight off when the lid closes or the PC suspends, so it
+    stayed on under the closed lid. Lid closed (keyboard attached) or asleep -> off,
+    then back to the saved level. A detached keyboard keeps its light with the lid
+    closed, since it may be in use with an external monitor.
+    """
+
+    def __init__(self):
+        self.lid_closed = False
+        self.asleep = False
+        self.procs = []
+        for dest, path in (("org.freedesktop.login1", "/org/freedesktop/login1"),
+                           ("org.freedesktop.UPower", "/org/freedesktop/UPower")):
+            try:
+                self.procs.append(subprocess.Popen(
+                    ["gdbus", "monitor", "--system", "--dest", dest, "--object-path", path],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL))
+            except OSError:
+                pass
+        self.buf = {}
+
+    def fds(self):
+        return [p.stdout.fileno() for p in self.procs if p.poll() is None]
+
+    def read(self, fd):
+        """Handle the new lines on fd; return True if the backlight should change."""
+        try:
+            data = os.read(fd, 4096)
+        except OSError:
+            data = b""
+        if not data:  # gdbus exited
+            self.procs = [p for p in self.procs if p.stdout.fileno() != fd]
+            return False
+        lines = (self.buf.pop(fd, b"") + data).split(b"\n")
+        self.buf[fd] = lines.pop()  # incomplete last line
+        changed = False
+        for line in lines:
+            if b"PrepareForSleep" in line:
+                self.asleep, changed = b"true" in line, True
+            elif b"'LidIsClosed': <true>" in line:
+                self.lid_closed, changed = True, True
+            elif b"'LidIsClosed': <false>" in line:
+                self.lid_closed, changed = False, True
+        return changed
+
+    def level(self):
+        if self.asleep or (self.lid_closed and usb_attached()):
+            return 0
+        return load_level()
+
+
 def media_keys_mode():
     send_feature([REPORT_ID, 0xD0, 0x4E, 0x00])
 
@@ -192,6 +256,7 @@ def watch():
     last_key = {}
     battery_shown = False
     vkeys = None
+    power = PowerEvents()
     try:
         vkeys = VirtualKeys()
     except OSError:
@@ -215,17 +280,22 @@ def watch():
                 # keyboard attached or reconnected
                 time.sleep(1)
                 media_keys_mode()
-                set_level(load_level())
+                send_level(power.level())
 
-        if not fds:
-            if battery_shown:
-                call_extension("SetKeyboardBattery", -1)  # keyboard gone: hide it
-                battery_shown = False
-            time.sleep(1)
-            continue
+        if not fds and battery_shown:
+            call_extension("SetKeyboardBattery", -1)  # keyboard gone: hide it
+            battery_shown = False
 
-        ready, _, _ = select.select(list(fds.values()), [], [], 1)
+        power_fds = power.fds()
+        ready, _, _ = select.select(list(fds.values()) + power_fds, [], [], 1)
         for fd in ready:
+            if fd in power_fds:
+                if power.read(fd) and fds:
+                    if not power.asleep and power.level():
+                        time.sleep(1)  # just resumed: let the keyboard come back first
+                        media_keys_mode()
+                    send_level(power.level())
+                continue
             try:
                 data = os.read(fd, 64)
             except OSError:
