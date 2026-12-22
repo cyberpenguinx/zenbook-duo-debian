@@ -163,6 +163,51 @@ class PowerEvents:
         return load_level()
 
 
+def handshake():
+    """ASUS init (as hid-asus does). Without it the keyboard rejects the standard
+    LED output report, so the Caps Lock / Num Lock LEDs never turn on."""
+    send_feature([REPORT_ID, *b"ASUS Tech.Inc."])
+
+
+def sync_leds():
+    """Send the current Num/Caps/Scroll Lock state to the keyboard.
+
+    The kernel only sends it when the state changes, and the keyboard dropped it
+    before the handshake, so it has to be re-sent once after attaching.
+    """
+    for h in glob.glob("/sys/class/hidraw/hidraw*"):
+        try:
+            if not any(i in open(h + "/device/uevent").read() for i in IDS):
+                continue
+            desc = open(h + "/device/report_descriptor", "rb").read()
+        except OSError:
+            continue
+        if b"\x05\x08" not in desc:  # Usage Page (LEDs): the boot keyboard interface
+            continue
+        bits = 0
+        for inp in glob.glob(h + "/device/input/input*"):
+            for bit, name in ((1, "numlock"), (2, "capslock"), (4, "scrolllock")):
+                try:
+                    led = f"/sys/class/leds/{os.path.basename(inp)}::{name}/brightness"
+                    if open(led).read().strip() != "0":
+                        bits |= bit
+                except OSError:
+                    pass
+        # the USB interface has no report ID (0 = none); over Bluetooth the descriptor
+        # declares one, so look for "85 xx" right before the LED usage page
+        i = desc.find(b"\x05\x08")
+        j = desc.rfind(b"\x85", 0, i)
+        rid = desc[j + 1] if j >= 0 else 0
+        try:
+            fd = os.open("/dev/" + os.path.basename(h), os.O_WRONLY)
+            try:
+                os.write(fd, bytes([rid, bits]))
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+
 def media_keys_mode():
     send_feature([REPORT_ID, 0xD0, 0x4E, 0x00])
 
@@ -279,8 +324,10 @@ def watch():
             if new:
                 # keyboard attached or reconnected
                 time.sleep(1)
+                handshake()
                 media_keys_mode()
                 send_level(power.level())
+                sync_leds()
 
         if not fds and battery_shown:
             call_extension("SetKeyboardBattery", -1)  # keyboard gone: hide it
@@ -293,7 +340,9 @@ def watch():
                 if power.read(fd) and fds:
                     if not power.asleep and power.level():
                         time.sleep(1)  # just resumed: let the keyboard come back first
+                        handshake()
                         media_keys_mode()
+                        sync_leds()
                     send_level(power.level())
                 continue
             try:

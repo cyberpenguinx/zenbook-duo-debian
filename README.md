@@ -20,6 +20,7 @@ Scripts and config to make the **ASUS Zenbook Duo 2024 (UX8406MA)** work properl
 | F8–F12 and the key next to F12 do nothing | They do what their icon shows (see the table below) |
 | No way to see the keyboard battery | Keyboard battery in the top bar (red at 15% or less) |
 | Charge limit needs `sudo` and is lost on reboot | Set without password, re-applied at every login |
+| Caps Lock / Num Lock LEDs never turn on | The keyboard gets the ASUS init it needs to accept the LED report |
 | Keyboard backlight stays on under the closed lid / during suspend | Switched off when the lid closes (keyboard attached) or the PC suspends, restored on open/resume |
 | Automatic brightness stops working after suspend | The light sensor is kept awake, so GNOME can always read it |
 | Night Light does nothing on any screen | Optional fix: the top panel gets its own EDID serial number (see below) |
@@ -122,6 +123,10 @@ zenbook-duo-displays battery-travel # charge limit 100%
   `5A 7C` (F9), `5A 7E` (F11), `5A 86` (F12), `5A 6A` (key next to F12) and `5A 3D <percent>`
   (battery, every ~30 s). F5/F6 and F9 press the standard brightness / mic-mute keys on a small
   `/dev/uinput` virtual keyboard, so GNOME handles them and shows its own on-screen feedback.
+- **Caps Lock LED**: until it receives the ASUS init feature report (`5A` + `ASUS Tech.Inc.`, the
+  same one `hid-asus` sends), the keyboard rejects the standard HID LED output report (`EPIPE`),
+  so the kernel's LED updates are lost. The keyboard script sends the init on attach and on
+  resume, then re-sends the current Num/Caps/Scroll Lock state.
 - **Lid and suspend**: the keyboard script follows `PrepareForSleep` (logind) and `LidIsClosed`
   (UPower) with `gdbus monitor` and sends level 0 without saving it, then restores the saved level.
   With the keyboard detached the lid is ignored, since it may be in use with an external monitor.
@@ -185,6 +190,7 @@ Script e configurazioni per far funzionare bene l'**ASUS Zenbook Duo 2024 (UX840
 - soglia di carica della batteria senza password, mantenuta dopo il riavvio;
 - correzione del blocco della tastiera causato da `asusd` dopo molti aggancia/stacca;
 - trackpad fluido anche con la tastiera in Bluetooth;
+- LED del Bloc Maiusc funzionante;
 - retroilluminazione della tastiera spenta con il coperchio chiuso e durante la sospensione;
 - luminosità automatica che continua a funzionare dopo la sospensione;
 - luce notturna funzionante (facoltativo, `./night-light-fix.sh`): i due schermi hanno lo stesso
